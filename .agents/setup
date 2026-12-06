@@ -60,7 +60,7 @@ fi
 
 # Ensure the current user can talk to the daemon without sudo when possible.
 if getent group docker >/dev/null 2>&1; then
-  if ! id -nG | tr ' ' '\n' | grep -qx docker; then
+  if ! grep -qx docker < <(id -nG | tr ' ' '\n'); then  # not a pipe: SC2337 (pipefail + grep -q race)
     log "Adding $(id -un) to docker group (takes effect on new sessions)..."
     sudo usermod -aG docker "$(id -un)" || true
   fi

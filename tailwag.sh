@@ -263,7 +263,9 @@ svc_enable() {  # a relay that will not come back after a reboot needs attention
         systemd) systemctl enable nextdns >/dev/null 2>&1 \
                      || { warn "systemctl enable nextdns failed; the relay will not start at boot"; EXIT_CODE=3; } ;;
         openrc)  rc-update add nextdns default >/dev/null 2>&1 || true
-                 rc-update show default 2>/dev/null | awk '{print $1}' | grep -qx nextdns \
+                 # Process substitution, not a pipe: under pipefail a grep -q that
+                 # exits on the first match can SIGPIPE awk and turn a hit into 141.
+                 grep -qx nextdns < <(rc-update show default 2>/dev/null | awk '{print $1}') \
                      || { warn "nextdns is not in the default runlevel; run: rc-update add nextdns default"; EXIT_CODE=3; } ;;
     esac
 }
@@ -346,7 +348,7 @@ if [[ "$INIT" == "openrc" ]]; then
     done
     if [[ -z "$TS_SVC" ]]; then
         warn "No OpenRC service for tailscaled found in /etc/init.d (tailscale or tailscaled). The boot gate will wait for the addresses but cannot start tailscaled first."
-    elif ! rc-update show 2>/dev/null | awk '{print $1}' | grep -qx "$TS_SVC"; then
+    elif ! grep -qx "$TS_SVC" < <(rc-update show 2>/dev/null | awk '{print $1}'); then  # not a pipe: SC2337
         # Not a problem: the gate declares `need $TS_SVC`, so OpenRC starts it
         # at boot as a dependency of nextdns -> tailwag-gate.
         log "$TS_SVC is in no OpenRC runlevel; it will start at boot as a dependency of the boot gate."
