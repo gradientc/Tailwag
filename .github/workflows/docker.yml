@@ -23,8 +23,9 @@ name: Docker
 #   workflow_dispatch        X.Y.Z-YYYYMMDD.HHMM         source, no cache, and
 #                                                        re-pushes its semver
 #                                                        tags + latest.
-#   pull request, same       nothing (build only)        amd64 + arm64, no push.
-#   paths
+#   pull request, same       nothing (build only)        amd64 + arm64, no push,
+#   paths (or the smoke                                  then an amd64 smoke
+#   test script)                                         test (tests/smoke-image.sh).
 #
 # Why the paths filter: every push to main used to publish a full multi-arch
 # image, docs-only commits included. Each publish leaves an index, two platform
@@ -86,6 +87,7 @@ on:
       - 'docker/**'
       - '!docker/**/*.md'
       - '.github/workflows/docker.yml'
+      - 'tests/smoke-image.sh'
   release:
     types:
       - published
@@ -128,6 +130,25 @@ jobs:
           provenance: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # The multi-arch build above proves the image builds; this proves it
+      # runs. A local image store holds one platform, so build amd64 again
+      # with load: true (every layer is a hit in the cache just written).
+      - name: Build amd64 image for the smoke test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: ./docker
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          tags: tailwag:ci
+          cache-from: type=gha
+
+      # No tailnet and no network (--network none): pinned versions, legacy
+      # iptables, and the fail-closed bring-up paths. See the script header.
+      - name: Smoke test the image
+        run: bash tests/smoke-image.sh tailwag:ci
 
   # push to main -> :edge, published release -> semver tags + :latest.
   # Never runs for schedule / workflow_dispatch: rebuild-release owns those.
