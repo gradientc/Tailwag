@@ -9,6 +9,7 @@
 #    - MagicDNS forwarder, accept-dns=false default, and 100. wait still exist
 #    - Duplicated scripts are byte-identical to their source of truth
 #    - Both nextdns.conf generators (host + container) share the invariants
+#    - Both profile ID validators use one pattern that accepts 6-10 characters
 #    - The host loop guard is applied, never asked for
 #    - tailwag.sh keeps VERSION="dev" for checks.yml to stamp at release
 #    - tailwag.sh parses os-release (run against fixtures with VERSION
@@ -140,6 +141,32 @@ for gen in tailwag.sh docker/rootfs/etc/s6-overlay/scripts/init-config.sh; do
         need "${gen}" "${line}"
     done
 done
+
+# --- Profile ID: one pattern in both validators, and it takes real IDs -------
+# The host and the container each validate NEXTDNS_PROFILE before writing a
+# config. Both said 6-7 characters until NextDNS's installers moved to 6-10
+# (nextdns/nextdns ed4cc52), so a longer ID would have been refused on one
+# path or both. Read each pattern from its `if [[ ! ... =~ PATTERN ]]` line,
+# require them to be identical, then run the pattern itself against sample IDs.
+
+profile_re() {  # usage: profile_re FILE  -> prints the one validation pattern
+    local file="$1" found
+    found="$(sed -nE 's/^if \[\[ ! "\$\{?NEXTDNS_PROFILE\}?" =~ (.+) \]\]; then$/\1/p' "${file}")"
+    [[ -n "${found}" && "${found}" != *$'\n'* ]] \
+        || die "${file}: expected exactly one NEXTDNS_PROFILE validation line"
+    printf '%s' "${found}"
+}
+host_re="$(profile_re tailwag.sh)"
+ctr_re="$(profile_re docker/rootfs/etc/s6-overlay/scripts/init-config.sh)"
+[[ "${host_re}" == "${ctr_re}" ]] \
+    || die "profile ID patterns differ: tailwag.sh=${host_re} init-config.sh=${ctr_re}"
+for id in abc123 c2ke6y 0a1b2c3d 0123456789 ABC123; do
+    [[ "${id}" =~ ${host_re} ]] || die "profile ID pattern ${host_re} refuses valid ID ${id}"
+done
+for id in "" abc12 01234567890 abc-12 "abc 12" 'abc12;'; do
+    [[ ! "${id}" =~ ${host_re} ]] || die "profile ID pattern ${host_re} accepts invalid ID '${id}'"
+done
+log "ok  profile ID pattern ${host_re} identical in both validators, sample IDs pass"
 
 # --- MagicDNS: .ts.net → 100.100.100.100 in generated NextDNS config ---------
 
