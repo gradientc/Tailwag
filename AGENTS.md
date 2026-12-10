@@ -48,6 +48,11 @@ There are two supported delivery mechanisms that share the same principles:
 │   ├── checks.yml             # Runs tests/verify-relay-invariants.sh; on release, checks the tag is X.Y.Z and attaches tailwag.sh stamped with it
 │   ├── docker.yml             # Multi-arch build; publishes :edge (main, image paths only) and semver + :latest (releases)
 │   └── ghcr-cleanup.yml       # Manual, dry-run-by-default pruning of orphaned GHCR versions (multi-arch aware)
+├── .github/dependabot.yml     # Daily Actions and weekly Docker update PRs, 2-day cooldown (see the update policy below)
+├── .agents/
+│   ├── setup                  # One-time agent sandbox bootstrap (shellcheck, dnsutils, Docker); linted with the rest
+│   └── resume                 # Fast checks on every sandbox wake (Docker daemon up); installs nothing
+├── docs/                      # repo-audit-2026-08-04.md and an index; operator docs stay in the two READMEs
 └── docker/
     ├── Dockerfile             # 4-stage build, checksums, Alpine 3.24, s6-overlay v3, pinned Tailscale/NextDNS
     ├── docker-compose.yml
@@ -190,12 +195,14 @@ Fly.io deployments are fully supported (see `fly.toml` and the docker README).
 
 **High-signal locations whose style and logic you should internalize**
 
-- [tailwag.sh:66-68](/tailwag.sh) – host log/die helpers + timestamp
-- [tailwag.sh:238-388](/tailwag.sh) – the boot gate helper + systemd drop-in that wait for the Tailscale listen addresses (original motivation for the whole project)
+Each one is named by a comment heading or symbol you can `grep -n` for, not by line numbers: the numbers listed here before went stale as the files grew (`tailwag.sh:66-68` had drifted to 96-98, `:238-388` to 530-803).
+
+- [tailwag.sh](/tailwag.sh), `log()` / `warn()` / `die()` at the top of the internals – host helpers + timestamp
+- [tailwag.sh](/tailwag.sh), from `# -- Fix boot ordering` to the end of the `openrc)` branch – the boot gate helper, the systemd drop-in and the OpenRC gate that wait for the Tailscale listen addresses (original motivation for the whole project)
 - [scripts/wait-listen-addrs](/scripts/wait-listen-addrs) – the same helper as a lintable file; must stay byte-identical to the `<<'WAIT'` heredoc in `tailwag.sh`
 - [docker/Dockerfile](/docker/Dockerfile) – `iptables-legacy` package + `/usr/sbin` symlinks (Alpine 3.19+; tailscale#17854). Build-time `iptables -V | grep -qi legacy` guard.
-- [docker/rootfs/etc/s6-overlay/scripts/tailscale-up.sh:102-123](/docker/rootfs/etc/s6-overlay/scripts/tailscale-up.sh) – the post-`tailscale up` 90-second poll for a routable `100.` IP ("the critical fix")
-- [docker/rootfs/etc/s6-overlay/s6-rc.d/svc-tailscaled/run:46-52](/docker/rootfs/etc/s6-overlay/s6-rc.d/svc-tailscaled/run) – "Firewall mode override — the #1 source of container deployment failures"
+- [docker/rootfs/etc/s6-overlay/scripts/tailscale-up.sh](/docker/rootfs/etc/s6-overlay/scripts/tailscale-up.sh), `# --- Wait for a routable Tailscale IP` – the post-`tailscale up` 90-second poll for a routable `100.` IP ("the critical fix")
+- [docker/rootfs/etc/s6-overlay/s6-rc.d/svc-tailscaled/run](/docker/rootfs/etc/s6-overlay/s6-rc.d/svc-tailscaled/run), `# Firewall mode override` – "the #1 source of container deployment failures"
 - Checksum download pattern in Dockerfile stages 1–3 (s6, Tailscale, NextDNS)
 
 ---
@@ -240,25 +247,25 @@ The container image (the only thing that ships to production) is built from four
 
 **Current pins (source of truth)**
 
-| Component              | Current Pin | Latest (queried 2026-11-14; Tailscale and NextDNS 2026-12-04) | Risk / Notes |
+| Component              | Current Pin | Latest (all four re-queried 2026-12-10) | Risk / Notes |
 |------------------------|-------------|-----------------------------|--------------|
-| `ALPINE_VERSION`      | 3.24.4     | 3.24.4 (announced 2026-11-05, Docker Hub amd64 and arm64/v8 images pushed 2026-11-05T20:24Z (ppc64le 23:24Z), tag re-pushed 2026-11-08T14:24Z to add riscv64) | Patch bump 3.24.3 -> 3.24.4, taken 3 days after the image push (2-day cooldown met). The announcement (alpinelinux.org/posts, 2026-11-05, "Alpine 3.21.10, 3.22.8, 3.23.8 and 3.24.4 released") names two fixes: `openssh-server` password-authentication bypass (not in this image, which runs no sshd) and `apk-tools` 3.0.9 / 2.14.13 hardening against malformed data; it links git logs rather than a CVE list. Read from the pinned image's `/lib/apk/db/installed` on 2026-11-08: `apk-tools` 3.0.9-r0, `ca-certificates-bundle` 20261020-r0, `libcrypto3`/`libssl3` 3.5.9-r0, `musl` 1.2.6-r3, `zlib` 1.3.2-r1, `busybox` 1.37.0-r31 (all but apk-tools unchanged from 3.24.3). Build-time `iptables -V \| grep -qi legacy` guard is unchanged. **Safe**. |
+| `ALPINE_VERSION`      | 3.24.4     | 3.24.4, the newest 3.24.x. Alpine 3.25.0 (2026-12-03) is deliberately not taken: a base-branch move is its own decision and needs the BusyBox `timeout` behaviour in `tailscale-up` re-measured. 3.24.4 (announced 2026-11-05, Docker Hub amd64 and arm64/v8 images pushed 2026-11-05T20:24Z (ppc64le 23:24Z), tag re-pushed 2026-11-08T14:24Z to add riscv64) | Patch bump 3.24.3 -> 3.24.4, taken 3 days after the image push (2-day cooldown met). The announcement (alpinelinux.org/posts, 2026-11-05, "Alpine 3.21.10, 3.22.8, 3.23.8 and 3.24.4 released") names two fixes: `openssh-server` password-authentication bypass (not in this image, which runs no sshd) and `apk-tools` 3.0.9 / 2.14.13 hardening against malformed data; it links git logs rather than a CVE list. Read from the pinned image's `/lib/apk/db/installed` on 2026-11-08: `apk-tools` 3.0.9-r0, `ca-certificates-bundle` 20261020-r0, `libcrypto3`/`libssl3` 3.5.9-r0, `musl` 1.2.6-r3, `zlib` 1.3.2-r1, `busybox` 1.37.0-r31 (all but apk-tools unchanged from 3.24.3). Build-time `iptables -V \| grep -qi legacy` guard is unchanged. **Safe**. |
 | `ALPINE_DIGEST`       | sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf | n/a | Multi-arch index digest of `alpine:3.24.4` as the tag stood on 2026-11-14 (last pushed 2026-11-08T14:24Z), read from the `Docker-Content-Digest` header of registry-1.docker.io. It replaces sha256:93b41ef4… (the 2026-11-05 push): the re-push only added the riscv64 image, and the linux/amd64 (sha256:0f49f331…) and linux/arm64/v8 (sha256:18298934…) manifests are byte-identical in both indexes, so the built image does not change; the new digest just matches what `crane digest alpine:3.24.4` returns today. The amd64 layer's `/etc/alpine-release` reads `3.24.4`. Every `FROM` uses `alpine:${ALPINE_VERSION}@${ALPINE_DIGEST}`. Change it in the same commit as `ALPINE_VERSION`; the invariants test fails on a bare tag. |
 | `S6_OVERLAY_VERSION`  | 3.2.3.2    | 3.2.3.2 (2026-07-16)       | Already at latest non-prerelease. Same tarball layout + SHA256 sidecars for noarch + x86_64 + aarch64. Written in C (skarnet.org), so the Go CVE rounds do not apply. **Safe**. |
 | `TAILSCALE_VERSION`   | 1.106.4    | 1.106.4 (stable 2026-12-03 per tailscale.com/changelog; tag v1.106.4 2026-12-04T03:34Z on proxy.golang.org; listed on pkgs.tailscale.com/stable 2026-12-04) | Bumped from 1.104.7. 1.106.0, 1.106.1 and 1.106.2 were release candidates only (changelog note on 1.106.3); 1.106.3 was the first stable 1.106 (2026-12-02). Cooldown: tag 2026-12-04T03:34Z, so the 2-day window closed 2026-12-06 ~03:35Z. Still **Go 1.27.4** (`go 1.27.4` in go.mod at the tag). go.mod moves `github.com/klauspost/compress` v1.20.0 -> v1.20.2, which clears GO-2026-6865 / CVE-2026-116591, the one reachable finding in 1.104.7; `govulncheck -mode=binary` on tailscaled built from the tag with stock go1.27.4 (CGO off, not Tailscale's toolchain fork, so an approximation) reported no vulnerabilities on 2026-12-04. Linux changes read in `git diff v1.104.7 v1.106.4` over `util/linuxfw`, `net/dns`, `wgengine/router`: 92f396d (#22362) runs without IPv6 rules when ip6tables is present but fails to initialise, instead of exiting; a new opt-out knob `TS_DEBUG_DISABLE_SRC_VALID_MARK` (default unchanged); b62885d (#20829) quad-100 no longer retries an upstream REFUSED or SERVFAIL over TCP. Nothing changes how tailscaled picks the legacy or nft backend, so the forced iptables-legacy symlinks (tailscale#17854) and `TS_DEBUG_FIREWALL_MODE` override still apply. 1.106 adds ML-KEM-768 to WireGuard handshakes between 1.106+ peers. TS-2026-019 (fixed 1.106.3) and TS-2026-018 (fixed 1.104.7) are the Kubernetes operator's API-server proxy only and do not affect this image; TS-2026-014..017 (SSH and Serve, fixed 1.104.4) apply only if `TS_EXTRA_ARGS` adds `--ssh` or someone runs `tailscale serve`/`funnel` inside the container. pkgs.tailscale.com `.tgz.sha256` sidecars on 2026-12-04: amd64 b2ed0c7b..., arm64 60f93381... (read from the sidecars, tarballs not downloaded: the sandbox proxy refuses pkgs.tailscale.com; the build verifies them). **Known publish-lag risk** (see commit 7ddcec9 history): tagged releases can sit weeks before reaching the stable track, so pin only what pkgs.tailscale.com/stable lists. Watch list: tailscale#21708 and #21728. `iptables-legacy` 1.8.13-r0 is still in v3.24 main for x86_64 and aarch64. |
 | `NEXTDNS_VERSION`     | 1.50.2     | 1.50.2 (tag 2026-11-15T22:57Z; still latest on 2026-12-04 per proxy.golang.org) | Bumped from 1.49.0 on 2026-12-05 (via 1.47.3 -> 1.49.0 on 2026-11-07). `v1.48.0` (2026-08-05) and `v1.50.0` (2026-11-14) never got release assets (`checksums.txt` 404); 1.50.1 and 1.50.2 have them, and 1.50.2 differs from 1.50.1 only in CI (RPM signature verification). The `linux_amd64` tarball matched `checksums.txt` (df65a100...) on 2026-12-05; arm64 is 5f81368b... per `checksums.txt`. Relay-relevant change in `git log v1.49.0..v1.50.2` upstream: b7e6d3b (#1155, fixes #1154) sends well-formed truncated UDP replies (header, question, OPT, TC) instead of cutting mid-record, which strict resolvers rejected instead of retrying over TCP. `config/` is unchanged between v1.49.0 and v1.50.2, so the 1.49.0 rule still holds: `max-inflight-upstream-requests` (default 32 per upstream) must not exceed half of `max-inflight-requests`, else nextdns refuses to start (`config.Validate`); Tailwag sets neither, and a `NEXTDNS_EXTRA_ARGS` that lowers `max-inflight-requests` below 64 breaks startup. `golang.org/x/net` v0.61.0 -> v0.62.0 clears GO-2026-6860 and GO-2026-6866. **Still built with go1.26.4** (`go version` on the verified amd64 binary, 2026-12-05; `.github/actions/setup-go/action.yaml` at v1.50.2 pins go-version "1.26.4"): `govulncheck -mode=binary` on 2026-11-27 reported 24 reachable findings, all Go standard library, fixed in go1.26.5 to go1.26.11 (1.49.0 had 26); the Go vuln DB index was last modified 2026-11-24, so the count stood on 2026-12-04. Only an upstream rebuild clears them; the relay's exposure is its DoH client to NextDNS and its DNS53 listener on the tailnet. Re-check every round. |
 
-**GitHub Actions** (pins in `.github/workflows/`). The real pins are full 40-character commit SHAs, written as `uses: owner/repo@<sha> # <version>`; the versions below are what those SHAs resolved to on 2026-10-11 (login-action since moved to v4.7.0 via the merged Dependabot bump; the other SHAs were not re-resolved):
+**GitHub Actions** (pins in `.github/workflows/`). The real pins are full 40-character commit SHAs, written as `uses: owner/repo@<sha> # <version>`; the versions below are what those SHAs resolved to on 2026-12-10, after Dependabot #43 and #44 merged (`git ls-remote --tags` on each action repository; a workflow comment that names only the major, such as `# v4`, carries the SHA of the release listed here). All nine were the newest release of their action that day:
 
-- `actions/checkout` v7
-- `docker/setup-qemu-action` v4
-- `docker/setup-buildx-action` v4
-- `docker/login-action` v4.7.0
+- `actions/checkout` v7.0.1
+- `docker/setup-qemu-action` v4.4.0
+- `docker/setup-buildx-action` v4.4.1
+- `docker/login-action` v4.8.0
 - `docker/metadata-action` v6.2.0
-- `docker/build-push-action` v7
+- `docker/build-push-action` v7.4.0
 - `ludeeus/action-shellcheck` 2.0.0
-- `actions/attest-build-provenance` v4
-- `dataaxiom/ghcr-cleanup-action` v1.2.2
+- `actions/attest-build-provenance` v4.2.2 (`v4` is an annotated tag; dereference it with `v4^{}`)
+- `dataaxiom/ghcr-cleanup-action` v1.3.0
 
 A tag like `@v4` is mutable: whoever controls the action repo can re-point it at malicious code that runs with this repo's token (the tj-actions/changed-files incident, March 2025). A SHA cannot be re-pointed. Never replace a SHA with a tag; when adding an action, resolve the tag to its commit SHA and keep the `# version` comment. **Dependabot + the 2-day cooldown** (see below) will open PRs for them after the aging period and update the SHA and the comment together.
 
@@ -307,7 +314,7 @@ When you touch any of the four ARG lines, you **must** also update this table an
 - Docker image component versions are controlled by the four `ARG` lines at the top of the Dockerfile.
 - Image tags (`docker.yml`): a full release gets `X.Y.Z`, `X.Y` and `latest`; a prerelease gets `X.Y.Z` and `X.Y` only; the bare major tag starts at 1.0. A push to `main` that touches `docker/**` (Markdown excluded) or the workflow publishes `edge`; nothing else on `main` publishes. `latest` follows the highest `X.Y.Z` full release (`sort -V`), never the most recently created one, so a patch to an older line does not take it. A weekly scheduled run (and `workflow_dispatch`) rebuilds that highest release tag with no cache and re-pushes its semver tags and `latest`, so the image picks up Alpine security updates (`apk upgrade` in the Dockerfile) without waiting for a release; it builds the release tag's own Dockerfile, so the `apk upgrade` only takes effect for releases cut after it was added. Every release publish and rebuild also pushes an immutable `X.Y.Z-YYYYMMDD.HHMM` tag (UTC); `ghcr-cleanup.yml` keeps the newest 12. Concurrency: `publish-edge` for pushes to main, `publish-release` for releases and rebuilds (they share tags), both `queue: max` so a queued publish is never dropped. Provenance is a GitHub artifact attestation (`provenance: false` in BuildKit), so GHCR does not fill up with `unknown/unknown` attestation manifests.
 - Never delete untagged GHCR versions by hand: the per-platform manifests of every tagged image are untagged. Use `ghcr-cleanup.yml` (dry run first).
-- Update the version badges in both README files when cutting a release.
+- The version badges in both README files read the latest release from GitHub through shields.io (`github/v/release`), so a release needs no badge edit.
 
 ---
 
