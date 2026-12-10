@@ -41,12 +41,13 @@ There are two supported delivery mechanisms that share the same principles:
 ├── scripts/
 │   └── wait-listen-addrs      # Host boot gate helper (systemd ExecStartPre, OpenRC tailwag-gate). DUPLICATE of the heredoc inside tailwag.sh
 ├── tests/
-│   └── verify-relay-invariants.sh # Static gates: pins, checksums, shared conf lines, duplicate identity, loop guard
+│   ├── verify-relay-invariants.sh # Static gates: pins, checksums, shared conf lines, duplicate identity, loop guard
+│   └── smoke-image.sh         # Runs a built image without a tailnet: pinned versions, legacy iptables, fail-closed boots
 ├── LICENSE, SECURITY.md, README.md
 ├── .github/workflows/
 │   ├── shellcheck.yml         # Enforces ShellCheck on a curated list of scripts (update when adding files)
 │   ├── checks.yml             # Runs tests/verify-relay-invariants.sh; on release, checks the tag is X.Y.Z and attaches tailwag.sh stamped with it
-│   ├── docker.yml             # Multi-arch build; publishes :edge (main, image paths only) and semver + :latest (releases)
+│   ├── docker.yml             # Multi-arch build (PRs: plus an amd64 smoke test); publishes :edge (main, image paths only) and semver + :latest (releases)
 │   └── ghcr-cleanup.yml       # Manual, dry-run-by-default pruning of orphaned GHCR versions (multi-arch aware)
 └── docker/
     ├── Dockerfile             # 4-stage build, checksums, Alpine 3.24, s6-overlay v3, pinned Tailscale/NextDNS
@@ -99,8 +100,11 @@ shellcheck \
   docker/rootfs/usr/local/bin/tailwag-health \
   .agents/setup \
   .agents/resume \
-  tests/verify-relay-invariants.sh
+  tests/verify-relay-invariants.sh \
+  tests/smoke-image.sh
 ```
+
+CI runs ShellCheck **v0.12.0**, pinned with `version:` in `.github/workflows/shellcheck.yml` (the action's default, "stable", moved to 0.12.0 on its own and its new SC2337 broke main). Lint locally with the same version: pip's `shellcheck-py` stops at 0.11.0, so take `shellcheck-v0.12.0.linux.x86_64.tar.xz` from https://github.com/koalaman/shellcheck/releases. Moving to a newer ShellCheck is a deliberate PR that bumps the pin, fixes what it finds and updates this paragraph.
 
 If you add a new `.sh` file, add it to the command above. Extensionless scripts must also be listed by **basename** in `.github/workflows/shellcheck.yml` `additional_files` (the action uses `find -name`, so path-valued entries are ignored).
 
@@ -139,6 +143,8 @@ docker compose exec tailwag tailscale status
 docker compose exec tailwag dig +short @127.0.0.1 example.com
 docker compose exec tailwag cat /etc/nextdns.conf
 ```
+
+Without a tailnet, `bash tests/smoke-image.sh <image>` (after `docker build -t tailwag:ci docker`) checks that the image's tailscale, tailscaled and nextdns report the Dockerfile pins, that iptables is the legacy backend, and that an invalid profile, a missing `/dev/net/tun` and (if the host has one) a TUN device without `CAP_NET_ADMIN` each stop the container before nextdns starts. The pull-request job in `docker.yml` runs it on an amd64 build; it does not replace the tailnet test above.
 
 Healthcheck is defined in the Dockerfile and runs `/usr/local/bin/tailwag-health`: it requires a `100.x` Tailscale IPv4, queries NextDNS where it listens (the first `listen` line of `/etc/nextdns.conf`, i.e. `NEXTDNS_LISTEN`, with the port passed to `dig -p`; a wildcard host such as `:53` is probed on the `100.x` address, or `127.0.0.1` when `TS_USERSPACE=true`) and demands `status: NOERROR` with a non-empty answer. Keep its interface (exit 0/1, output optional) so a future `tailwag-check --quick` can replace it in one line.
 
