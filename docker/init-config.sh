@@ -16,8 +16,12 @@ if [[ -z "${NEXTDNS_PROFILE:-}" ]]; then
     die "NEXTDNS_PROFILE is required. Get yours at https://my.nextdns.io → Setup → Endpoints"
 fi
 
-if [[ ! "${NEXTDNS_PROFILE}" =~ ^[a-zA-Z0-9]{6,7}$ ]]; then
-    die "Invalid NEXTDNS_PROFILE '${NEXTDNS_PROFILE}'. Expected 6-7 alphanumeric characters."
+# 6 to 10 letters or digits: the older IDs are six hex characters (abc123),
+# NextDNS's own installers accept 6 to 10 since nextdns/nextdns ed4cc52
+# (#1190). Same pattern as tailwag.sh; tests/verify-relay-invariants.sh
+# checks that they match.
+if [[ ! "${NEXTDNS_PROFILE}" =~ ^[a-zA-Z0-9]{6,10}$ ]]; then
+    die "Invalid NEXTDNS_PROFILE '${NEXTDNS_PROFILE}'. Expected 6-10 letters or digits, such as c2ke6y."
 fi
 
 if [[ -z "${TS_AUTHKEY:-}" ]]; then
