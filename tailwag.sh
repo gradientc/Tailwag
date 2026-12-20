@@ -154,8 +154,15 @@ if [[ -z "$NEXTDNS_PROFILE" ]]; then
     prompt_read NEXTDNS_PROFILE "Enter your NextDNS Profile ID: " || usage
 fi
 
-if [[ ! "$NEXTDNS_PROFILE" =~ ^[a-zA-Z0-9]{6,7}$ ]]; then
-    printf "[%s] FATAL: Invalid profile ID '%s'. Expected 6-7 alphanumeric characters.\n" \
+# Profile IDs are 6 to 10 lowercase letters or digits. The older ones are six
+# hex characters (abc123); NextDNS's own installers accept 6 to 10 since
+# nextdns/nextdns ed4cc52 (#1190), with c2ke6y as their example, and the old
+# 6-7 limit here would refuse a longer one. Upper case stays accepted, as
+# before, so re-running on an existing relay is never refused.
+# tests/verify-relay-invariants.sh checks that the container's init-config
+# uses this exact pattern, and runs it against sample IDs.
+if [[ ! "$NEXTDNS_PROFILE" =~ ^[a-zA-Z0-9]{6,10}$ ]]; then
+    printf "[%s] FATAL: Invalid profile ID '%s'. Expected 6-10 letters or digits, such as c2ke6y.\n" \
         "$(date '+%H:%M:%S')" "$NEXTDNS_PROFILE" >&2
     usage
 fi

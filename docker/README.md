@@ -74,7 +74,7 @@ The next Monday rebuild moves the tag again, so disable the schedule or fix the 
 There is no floating `:0` tag: 0.x releases make no compatibility promise across minors. A stale `:0` from 0.2.1 may still exist in the registry; do not use it. Verify an image's origin with `gh attestation verify oci://ghcr.io/gradientc/tailwag:0.3.0 -R gradientc/Tailwag`.
 
 - **`TS_AUTHKEY`** — create one at [Tailscale › Settings › Keys](https://login.tailscale.com/admin/settings/keys). For long-lived deployments use an **OAuth client secret** (never expires) from [Tailscale › Settings › OAuth](https://login.tailscale.com/admin/settings/oauth); it also needs `-e TS_EXTRA_ARGS=--advertise-tags=tag:dns-relay` (see [Authentication](#authentication)).
-- **`NEXTDNS_PROFILE`** — the 6-7 character ID from [my.nextdns.io › Setup › Endpoints](https://my.nextdns.io) (e.g. `abc123`).
+- **`NEXTDNS_PROFILE`** — the 6-10 character ID from [my.nextdns.io › Setup › Endpoints](https://my.nextdns.io) (e.g. `abc123` or `c2ke6y`).
 
 Check logs with `docker logs -f tailwag`.
 
