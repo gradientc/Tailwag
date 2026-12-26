@@ -27,7 +27,7 @@ ARG ALPINE_VERSION=3.24.4
 # it together with ALPINE_VERSION; tests/verify-relay-invariants.sh checks it.
 ARG ALPINE_DIGEST=sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 ARG S6_OVERLAY_VERSION=3.2.3.2
-ARG TAILSCALE_VERSION=1.106.4
+ARG TAILSCALE_VERSION=1.106.6
 ARG NEXTDNS_VERSION=1.50.2
 
 # =============================================================================
